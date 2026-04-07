@@ -8,6 +8,7 @@ import {
   isIt2CliAvailable,
   isTmuxAvailable,
 } from './detection.js'
+import { isPsmuxPipeSet } from './psmuxDetection.js'
 import { createInProcessBackend } from './InProcessBackend.js'
 import { getPreferTmuxOverIterm2 } from './it2Setup.js'
 import { createPaneBackendExecutor } from './PaneBackendExecutor.js'
@@ -66,6 +67,11 @@ let TmuxBackendClass: (new () => PaneBackend) | null = null
 let ITermBackendClass: (new () => PaneBackend) | null = null
 
 /**
+ * Placeholder for PsmuxBackend - will be replaced with actual implementation.
+ */
+let PsmuxBackendClass: (new (...args: any[]) => PaneBackend) | null = null
+
+/**
  * Ensures backend classes are dynamically imported so getBackendByType() can
  * construct them. Unlike detectAndGetBackend(), this never spawns subprocesses
  * and never throws — it's the lightweight option when you only need class
@@ -75,6 +81,7 @@ export async function ensureBackendsRegistered(): Promise<void> {
   if (backendsRegistered) return
   await import('./TmuxBackend.js')
   await import('./ITermBackend.js')
+  await import('./PsmuxBackend.js')
   backendsRegistered = true
 }
 
@@ -97,6 +104,29 @@ export function registerITermBackend(
     `[registry] registerITermBackend called, class=${backendClass?.name || 'undefined'}`,
   )
   ITermBackendClass = backendClass
+}
+
+/**
+ * Registers the PsmuxBackend class with the registry.
+ * Called by PsmuxBackend.ts to avoid circular dependencies.
+ */
+export function registerPsmuxBackend(
+  backendClass: new (...args: any[]) => PaneBackend,
+): void {
+  PsmuxBackendClass = backendClass
+}
+
+/**
+ * Creates a PsmuxBackend instance.
+ * Throws if PsmuxBackend hasn't been registered.
+ */
+function createPsmuxBackend(): PaneBackend {
+  if (!PsmuxBackendClass) {
+    throw new Error(
+      'PsmuxBackend not registered. Import PsmuxBackend.ts before using the registry.',
+    )
+  }
+  return new PsmuxBackendClass()
 }
 
 /**
@@ -146,6 +176,17 @@ export async function detectAndGetBackend(): Promise<BackendDetectionResult> {
   }
 
   logForDebugging('[BackendRegistry] Starting backend detection...')
+
+  // Priority 0: Psmux pipe available (highest priority when running under psmux)
+  if (isPsmuxPipeSet()) {
+    logForDebugging(
+      '[BackendRegistry] Selected: psmux (CLAUDE_PANE_BACKEND_SOCKET set)',
+    )
+    const backend = createPsmuxBackend()
+    cachedBackend = backend
+    cachedDetectionResult = { backend, isNative: true }
+    return cachedDetectionResult
+  }
 
   // Check all environment conditions upfront for logging
   const insideTmux = await isInsideTmux()
@@ -298,6 +339,8 @@ export function getBackendByType(type: PaneBackendType): PaneBackend {
       return createTmuxBackend()
     case 'iterm2':
       return createITermBackend()
+    case 'psmux':
+      return createPsmuxBackend()
   }
 }
 
@@ -379,11 +422,12 @@ export function isInProcessEnabled(): boolean {
     // If inside tmux or iTerm2, use pane backend; otherwise use in-process
     const insideTmux = isInsideTmuxSync()
     const inITerm2 = isInITerm2()
-    enabled = !insideTmux && !inITerm2
+    const psmuxPipe = isPsmuxPipeSet()
+    enabled = !insideTmux && !inITerm2 && !psmuxPipe
   }
 
   logForDebugging(
-    `[BackendRegistry] isInProcessEnabled: ${enabled} (mode=${mode}, insideTmux=${isInsideTmuxSync()}, inITerm2=${isInITerm2()})`,
+    `[BackendRegistry] isInProcessEnabled: ${enabled} (mode=${mode}, insideTmux=${isInsideTmuxSync()}, inITerm2=${isInITerm2()}, psmuxPipe=${isPsmuxPipeSet()})`,
   )
   return enabled
 }
