@@ -126,3 +126,8 @@ export function resetDetectionCache(): void {
   isInsideTmuxCached = null
   isInITerm2Cached = null
 }
+
+/**
+ * Re-export psmux detection for convenience.
+ */
+export { isPsmuxPipeSet, getPsmuxPipePath } from './psmuxDetection.js'

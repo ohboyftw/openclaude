@@ -160,6 +160,16 @@ export class PaneBackendExecutor implements TeammateExecutor {
       // Track the spawned teammate
       this.spawnedTeammates.set(agentId, { paneId, insideTmux })
 
+      // Register death detection callback if backend supports push events (psmux)
+      if (this.backend.onPaneExit) {
+        this.backend.onPaneExit(paneId, (exitCode) => {
+          logForDebugging(
+            `[PaneBackendExecutor] Push: pane ${paneId} exited (code=${exitCode}) for ${agentId}`,
+          )
+          this.spawnedTeammates.delete(agentId)
+        })
+      }
+
       // Register cleanup to kill all panes on leader exit (e.g., SIGHUP)
       if (!this.cleanupRegistered) {
         this.cleanupRegistered = true
@@ -337,9 +347,9 @@ export class PaneBackendExecutor implements TeammateExecutor {
       return false
     }
 
-    // For now, assume active if we have a record of it
-    // A more robust check would query the backend for pane existence
-    // but that would require adding a new method to PaneBackend
+    // Active if tracked in the spawned map. For backends with push events
+    // (psmux), dead panes are auto-removed via onPaneExit callback,
+    // so this check is accurate. For other backends, this is best-effort.
     return true
   }
 }

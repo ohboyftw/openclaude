@@ -6,13 +6,13 @@ import type { AgentColorName } from '../../../tools/AgentTool/agentColorManager.
  * - 'iterm2': Uses iTerm2 native split panes via the it2 CLI
  * - 'in-process': Runs teammate in the same Node.js process with isolated context
  */
-export type BackendType = 'tmux' | 'iterm2' | 'in-process'
+export type BackendType = 'tmux' | 'iterm2' | 'psmux' | 'in-process'
 
 /**
  * Subset of BackendType for pane-based backends only.
  * Used in messages and types that specifically deal with terminal panes.
  */
-export type PaneBackendType = 'tmux' | 'iterm2'
+export type PaneBackendType = 'tmux' | 'iterm2' | 'psmux'
 
 /**
  * Opaque identifier for a pane managed by a backend.
@@ -165,6 +165,13 @@ export type PaneBackend = {
     targetWindowOrPane: string,
     useExternalSession?: boolean,
   ): Promise<boolean>
+
+  /**
+   * Register a callback for when a pane exits.
+   * Only supported by backends with push-event capability (psmux).
+   * Optional — callers must check existence before calling.
+   */
+  onPaneExit?(paneId: PaneId, callback: (exitCode: number | null) => void): void
 }
 
 /**
@@ -306,6 +313,6 @@ export type TeammateExecutor = {
 /**
  * Type guard to check if a backend type uses terminal panes.
  */
-export function isPaneBackend(type: BackendType): type is 'tmux' | 'iterm2' {
-  return type === 'tmux' || type === 'iterm2'
+export function isPaneBackend(type: BackendType): type is PaneBackendType {
+  return type === 'tmux' || type === 'iterm2' || type === 'psmux'
 }
